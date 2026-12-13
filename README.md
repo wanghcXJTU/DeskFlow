@@ -5,6 +5,10 @@
   <p>纯 Swift + SwiftUI + AppKit · 零第三方依赖 · Universal 通用包 · 不占 Dock 图标</p>
 
   <p>
+    <strong>简体中文</strong> · <a href="README_EN.md">English</a>
+  </p>
+
+  <p>
     <a href="https://github.com/wanghcXJTU/DeskFlow/releases/latest">
       <img src="https://img.shields.io/github/v/release/wanghcXJTU/DeskFlow?style=flat-square&color=7c6af7&label=Release" alt="Release" />
     </a>
