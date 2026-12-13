@@ -18,13 +18,30 @@
 
   <p>
     <a href="https://github.com/wanghcXJTU/DeskFlow/releases/latest">⬇️ 直接下载最新版 (.app)</a> ·
+    <a href="#效果预览">🖼️ 效果预览</a> ·
     <a href="#功能全景">✨ 功能全景</a> ·
-    <a href="#快速从源码构建">🛠️ 从源码构建</a> ·
-    <a href="#快捷键与日常用法">⌨️ 快捷键</a>
+    <a href="#快速从源码构建">🛠️ 从源码构建</a>
   </p>
 </div>
 
 ---
+
+## 效果预览
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center">
+        <img src="assets/preview-christmas.jpg" alt="冬日圣诞限定主题" width="320" /><br />
+        <sub><strong>🎄 冬日圣诞限定</strong> · 深冬雪夜飘雪 + 顶部呼吸灯串 + 实时天气</sub>
+      </td>
+      <td align="center">
+        <img src="assets/preview-light.jpg" alt="日常液态玻璃主题" width="320" /><br />
+        <sub><strong>✨ 液态玻璃主题</strong> · 通透高斯模糊 + 番茄钟与专注白噪音</sub>
+      </td>
+    </tr>
+  </table>
+</div>
 
 ## 为什么做 DeskFlow？
 
