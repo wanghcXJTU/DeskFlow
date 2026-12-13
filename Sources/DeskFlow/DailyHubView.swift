@@ -17,6 +17,7 @@ struct DailyHubView: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 10) {
                 systemMetricsStrip
+                quickSwitchesStrip
                 habitsSection
                 miniCalendarCard
                 countdownSection
@@ -137,6 +138,75 @@ struct DailyHubView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5)
         )
+    }
+
+    // MARK: - Mac 极客快捷开关（防休眠 / 隐藏桌面图标 / 切系统深浅色）
+
+    private var quickSwitchesStrip: some View {
+        HStack(spacing: 7) {
+            quickSwitchPill(
+                icon: store.isKeepAwake ? "cup.and.saucer.fill" : "cup.and.saucer",
+                title: store.isKeepAwake ? "防休眠中" : "防休眠",
+                isActive: store.isKeepAwake,
+                activeColor: .orange,
+                helpText: "开启后防止 Mac 屏幕休眠锁屏（咖啡因模式）"
+            ) {
+                store.toggleKeepAwake()
+            }
+
+            quickSwitchPill(
+                icon: store.isDesktopHidden ? "eye.slash.fill" : "desktopcomputer",
+                title: store.isDesktopHidden ? "图标已隐" : "清桌面",
+                isActive: store.isDesktopHidden,
+                activeColor: store.theme.primaryAccent,
+                helpText: "一键隐藏或恢复 Mac 桌面上的所有图标"
+            ) {
+                store.toggleDesktopIcons()
+            }
+
+            quickSwitchPill(
+                icon: "circle.lefthalf.filled",
+                title: "切深浅色",
+                isActive: false,
+                activeColor: store.theme.secondaryAccent,
+                helpText: "一键切换 macOS 系统深色/浅色外观"
+            ) {
+                store.toggleSystemAppearance()
+            }
+        }
+    }
+
+    private func quickSwitchPill(
+        icon: String,
+        title: String,
+        isActive: Bool,
+        activeColor: Color,
+        helpText: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(isActive ? activeColor : .secondary)
+                Text(title)
+                    .font(.system(size: 11, weight: isActive ? .semibold : .medium))
+                    .foregroundStyle(isActive ? .primary : .secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7.5)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(isActive ? activeColor.opacity(0.18) : Color.primary.opacity(0.055))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(isActive ? activeColor.opacity(0.45) : Color.white.opacity(0.1), lineWidth: 0.6)
+            )
+        }
+        .buttonStyle(.plain)
+        .help(helpText)
     }
 
     // MARK: - 每日微习惯打卡卡片

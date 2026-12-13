@@ -1,6 +1,7 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -29,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         hotKeyManager?.unregister()
         store.shutdownAudio()
+        store.shutdownQuickActions()
         store.saveStateNow()
     }
 
@@ -290,6 +292,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         launchAtLoginItem.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
         menu.addItem(launchAtLoginItem)
 
+        // 数据备份子菜单
+        let backupMenu = NSMenu()
+        let exportItem = NSMenuItem(title: "导出数据备份…", action: #selector(exportDataBackup), keyEquivalent: "")
+        exportItem.target = self
+        backupMenu.addItem(exportItem)
+
+        let importItem = NSMenuItem(title: "从备份文件恢复…", action: #selector(importDataBackup), keyEquivalent: "")
+        importItem.target = self
+        backupMenu.addItem(importItem)
+
+        let backupRoot = NSMenuItem(title: "数据备份与恢复", action: nil, keyEquivalent: "")
+        backupRoot.submenu = backupMenu
+        menu.addItem(backupRoot)
+
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: "退出 DeskFlow", action: #selector(quitApp), keyEquivalent: "q")
@@ -372,8 +388,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         rebuildStatusMenu()
     }
 
+    @objc private func exportDataBackup() {
+        NSApp.activate(ignoringOtherApps: true)
+        let savePanel = NSSavePanel()
+        let f = DateFormatter()
+        f.dateFormat = "yyyyMMdd"
+        savePanel.nameFieldStringValue = "DeskFlow-Backup-\(f.string(from: Date())).json"
+        savePanel.allowedContentTypes = [.json]
+        savePanel.canCreateDirectories = true
+
+        if savePanel.runModal() == .OK, let url = savePanel.url {
+            do {
+                try store.exportBackup(to: url)
+                showAlert(title: "备份导出成功", message: "已保存到：\n\(url.path)")
+            } catch {
+                showAlert(title: "导出失败", message: error.localizedDescription)
+            }
+        }
+    }
+
+    @objc private func importDataBackup() {
+        NSApp.activate(ignoringOtherApps: true)
+        let openPanel = NSOpenPanel()
+        openPanel.allowedContentTypes = [.json]
+        openPanel.allowsMultipleSelection = false
+
+        if openPanel.runModal() == .OK, let url = openPanel.url {
+            do {
+                try store.importBackup(from: url)
+                showAlert(title: "数据恢复成功", message: "所有待办、便签、常用片段、倒数日与习惯已恢复。")
+            } catch {
+                showAlert(title: "恢复失败", message: "文件格式无效：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func showAlert(title: String, message: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.alertStyle = .informational
+        alert.runModal()
+    }
+
     @objc private func quitApp() {
         store.shutdownAudio()
+        store.shutdownQuickActions()
         store.saveStateNow()
         NSApp.terminate(nil)
     }

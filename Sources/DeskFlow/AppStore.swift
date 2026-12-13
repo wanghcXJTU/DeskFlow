@@ -86,12 +86,14 @@ final class AppStore: ObservableObject {
         didSet { soundEngine.update(kind: ambientSound, volume: ambientVolume) }
     }
 
-    // MARK: - 实时时钟、天气与系统指标
+    // MARK: - 实时时钟、天气、极客开关与系统指标
     @Published var now: Date = Date()
     @Published var metrics: SystemMetrics = SystemMetrics()
     @Published var weather: WeatherSnapshot? = nil
     @Published var weatherCity: String = "" { didSet { scheduleSave() } }
     @Published var focusedTodoId: UUID? = nil
+    @Published var isKeepAwake: Bool = false
+    @Published var isDesktopHidden: Bool = false
 
     // 窗口位置
     var windowX: Double?
@@ -105,6 +107,7 @@ final class AppStore: ObservableObject {
     private let soundEngine = AmbientSoundEngine()
     private let systemMonitor = SystemMonitor()
     private let weatherService = WeatherService()
+    private let quickActions = MacQuickActions()
     private var clockTimer: Timer?
     private var metricsTimer: Timer?
     private var weatherTimer: Timer?
@@ -120,6 +123,7 @@ final class AppStore: ObservableObject {
             theme = GlassTheme.recommended(for: Date())
         }
         metrics = systemMonitor.sample()
+        isDesktopHidden = quickActions.isDesktopIconsHidden()
         startClock()
         startMetricsPolling()
         startClipboardMonitoring()
@@ -489,6 +493,42 @@ final class AppStore: ObservableObject {
         }
     }
 
+    // MARK: - Mac 极客快捷开关
+
+    func toggleKeepAwake() {
+        isKeepAwake = quickActions.toggleKeepAwake()
+    }
+
+    func toggleDesktopIcons() {
+        isDesktopHidden = quickActions.toggleDesktopIcons()
+    }
+
+    func toggleSystemAppearance() {
+        quickActions.toggleSystemAppearance()
+    }
+
+    func shutdownQuickActions() {
+        quickActions.disableKeepAwake()
+        isKeepAwake = false
+    }
+
+    // MARK: - 数据备份导出与导入恢复
+
+    func exportBackup(to url: URL) throws {
+        let snapshot = makeSnapshot()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(snapshot)
+        try data.write(to: url, options: .atomic)
+    }
+
+    func importBackup(from url: URL) throws {
+        let data = try Data(contentsOf: url)
+        let state = try JSONDecoder().decode(PersistedState.self, from: data)
+        applyLoadedState(state)
+        saveStateNow()
+    }
+
     // MARK: - 番茄钟操作
 
     func selectPhase(_ phase: PomodoroPhase) {
@@ -674,8 +714,8 @@ final class AppStore: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
     }
 
-    func saveStateNow() {
-        let snapshot = PersistedState(
+    private func makeSnapshot() -> PersistedState {
+        PersistedState(
             todos: todos,
             notes: notes,
             countdowns: countdowns,
@@ -699,6 +739,10 @@ final class AppStore: ObservableObject {
             windowX: windowX,
             windowY: windowY
         )
+    }
+
+    func saveStateNow() {
+        let snapshot = makeSnapshot()
         if let data = try? JSONEncoder().encode(snapshot) {
             try? data.write(to: stateFileURL, options: .atomic)
         }
@@ -710,6 +754,10 @@ final class AppStore: ObservableObject {
             seedDefaultData()
             return
         }
+        applyLoadedState(state)
+    }
+
+    private func applyLoadedState(_ state: PersistedState) {
         todos = state.todos
         notes = state.notes.isEmpty ? [NoteItem(title: "随手记", content: "", colorTag: .blue)] : state.notes
         countdowns = state.countdowns ?? defaultCountdowns()
