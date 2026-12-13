@@ -22,25 +22,30 @@ enum WidgetTab: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-/// 6 套液态玻璃主题配色（含冬日圣诞限定）
+/// 8 套液态玻璃主题配色（含冬日圣诞限定）
 enum GlassTheme: String, CaseIterable, Codable, Identifiable {
     case christmas = "冬日圣诞"
     case aurora = "极光流光"
     case sunset = "日落琥珀"
+    case sakura = "樱花微醺"
     case emerald = "森系薄荷"
+    case cyber = "赛博霓虹"
     case midnight = "星夜曜黑"
     case frost = "纯净霜白"
 
     var id: String { rawValue }
 
     var isChristmas: Bool { self == .christmas }
+    var prefersDarkGlass: Bool { self == .christmas || self == .cyber || self == .midnight }
 
     var primaryAccent: Color {
         switch self {
         case .christmas: return Color(red: 0.86, green: 0.22, blue: 0.26)
         case .aurora: return Color(red: 0.49, green: 0.45, blue: 0.98)
         case .sunset: return Color(red: 0.96, green: 0.48, blue: 0.34)
+        case .sakura: return Color(red: 0.96, green: 0.48, blue: 0.66)
         case .emerald: return Color(red: 0.16, green: 0.74, blue: 0.58)
+        case .cyber: return Color(red: 0.08, green: 0.86, blue: 0.92)
         case .midnight: return Color(red: 0.36, green: 0.64, blue: 0.98)
         case .frost: return Color(red: 0.24, green: 0.52, blue: 0.96)
         }
@@ -51,7 +56,9 @@ enum GlassTheme: String, CaseIterable, Codable, Identifiable {
         case .christmas: return Color(red: 0.14, green: 0.58, blue: 0.38)
         case .aurora: return Color(red: 0.20, green: 0.78, blue: 0.95)
         case .sunset: return Color(red: 0.96, green: 0.32, blue: 0.58)
+        case .sakura: return Color(red: 0.78, green: 0.56, blue: 0.96)
         case .emerald: return Color(red: 0.30, green: 0.66, blue: 0.94)
+        case .cyber: return Color(red: 0.74, green: 0.28, blue: 0.98)
         case .midnight: return Color(red: 0.58, green: 0.42, blue: 0.96)
         case .frost: return Color(red: 0.56, green: 0.72, blue: 0.96)
         }
@@ -64,6 +71,7 @@ enum GlassTheme: String, CaseIterable, Codable, Identifiable {
     var glowOpacity: Double {
         switch self {
         case .christmas: return 0.24
+        case .cyber: return 0.28
         case .frost: return 0.14
         case .midnight: return 0.26
         default: return 0.22
@@ -89,6 +97,35 @@ enum GlassTheme: String, CaseIterable, Codable, Identifiable {
         let all = GlassTheme.allCases
         guard let idx = all.firstIndex(of: self) else { return .christmas }
         return all[(idx + 1) % all.count]
+    }
+
+    /// 根据当天日期（节日优先，其次周一至周日每日轮换）自动推荐主题
+    static func recommended(for date: Date = Date()) -> GlassTheme {
+        let cal = Calendar.current
+        let month = cal.component(.month, from: date)
+        let day = cal.component(.day, from: date)
+
+        // 节日限定优先
+        if month == 12 && (10...26).contains(day) {
+            return .christmas
+        }
+        if month == 1 && (1...3).contains(day) {
+            return .sunset
+        }
+        if (month == 2 && day == 14) || (month == 5 && day == 20) {
+            return .sakura
+        }
+
+        // 周一到周日每天不重样（weekday: 1=周日, 2=周一 ... 7=周六）
+        switch cal.component(.weekday, from: date) {
+        case 2: return .aurora    // 周一：极光流光
+        case 3: return .emerald   // 周二：森系薄荷
+        case 4: return .frost     // 周三：纯净霜白
+        case 5: return .cyber     // 周四：赛博霓虹
+        case 6: return .sunset    // 周五：日落琥珀
+        case 7: return .sakura    // 周六：樱花微醺
+        default: return .midnight // 周日：星夜曜黑
+        }
     }
 }
 
@@ -270,6 +307,25 @@ enum PomodoroPhase: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+/// 每日微习惯打卡条目
+struct HabitItem: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var title: String
+    var icon: String
+    var unit: String
+    var targetCount: Int
+    var currentCount: Int = 0
+}
+
+/// 实时天气快照
+struct WeatherSnapshot: Equatable {
+    var city: String
+    var tempC: Int
+    var condition: String
+    var symbolName: String
+    var updatedAt: Date
+}
+
 /// 实时系统指标快照
 struct SystemMetrics {
     var cpuUsage: Double = 0.0        // 0...1
@@ -285,12 +341,14 @@ struct PersistedState: Codable {
     var todos: [TodoItem]
     var notes: [NoteItem]
     var countdowns: [CountdownItem]?
+    var habits: [HabitItem]?
     var clipboardHistory: [ClipboardEntry]?
     var snippets: [TextSnippet]?
     var isClipboardPaused: Bool?
     var selectedNoteId: UUID?
     var activeTab: WidgetTab
     var theme: GlassTheme?
+    var autoDailyTheme: Bool?
     var layerMode: WindowLayerMode
     var appearance: GlassAppearance
     var opacityLevel: Double

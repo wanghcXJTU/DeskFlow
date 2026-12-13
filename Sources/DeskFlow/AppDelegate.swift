@@ -6,6 +6,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let store = AppStore.shared
     private var panel: DesktopPanel!
     private var statusItem: NSStatusItem!
+    private var hotKeyManager: GlobalHotKeyManager?
+    private var isTemporarilySummoned = false
+    private var savedLayerBeforeSummon: WindowLayerMode = .desktop
 
     private let widgetWidth: CGFloat = 380
     private let expandedHeight: CGFloat = 528
@@ -17,13 +20,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupPanel()
         setupStatusBar()
         bindStoreCallbacks()
+        setupGlobalHotKey()
 
         panel.orderFrontRegardless()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        hotKeyManager?.unregister()
         store.shutdownAudio()
         store.saveStateNow()
+    }
+
+    // MARK: - 全局快捷键（Option + D 一键召唤 / 退回桌面）
+
+    private func setupGlobalHotKey() {
+        hotKeyManager = GlobalHotKeyManager { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.toggleSummon()
+            }
+        }
+    }
+
+    @objc private func toggleSummon() {
+        if !panel.isVisible {
+            savedLayerBeforeSummon = store.layerMode
+            isTemporarilySummoned = true
+            store.layerMode = .floating
+            panel.orderFrontRegardless()
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKey()
+        } else if isTemporarilySummoned {
+            isTemporarilySummoned = false
+            store.layerMode = savedLayerBeforeSummon
+            NSApp.hide(nil)
+            // 贴回桌面时仍保持可见
+            panel.orderFrontRegardless()
+        } else if store.layerMode == .desktop {
+            savedLayerBeforeSummon = .desktop
+            isTemporarilySummoned = true
+            store.layerMode = .floating
+            panel.orderFrontRegardless()
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKey()
+        } else {
+            panel.orderOut(nil)
+        }
+        rebuildStatusMenu()
     }
 
     // MARK: - 桌面窗口初始化
@@ -134,6 +176,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func rebuildStatusMenu() {
         let menu = NSMenu()
 
+        let summonItem = NSMenuItem(
+            title: "快速召唤 / 退回桌面 (⌥D)",
+            action: #selector(toggleSummon),
+            keyEquivalent: ""
+        )
+        summonItem.target = self
+        menu.addItem(summonItem)
+
         let visibleItem = NSMenuItem(
             title: panel.isVisible ? "隐藏桌面插件" : "显示桌面插件",
             action: #selector(toggleVisibility),
@@ -152,13 +202,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         menu.addItem(.separator())
 
-        // 5 套主题配色子菜单
+        // 8 套主题配色 + 每日自动换肤子菜单
         let themeMenu = NSMenu()
+        let autoThemeItem = NSMenuItem(
+            title: "✨ 每日自动主题（按节日与星期）",
+            action: #selector(toggleAutoDailyTheme),
+            keyEquivalent: ""
+        )
+        autoThemeItem.target = self
+        autoThemeItem.state = store.autoDailyTheme ? .on : .off
+        themeMenu.addItem(autoThemeItem)
+        themeMenu.addItem(.separator())
+
         for theme in GlassTheme.allCases {
             let item = NSMenuItem(title: theme.rawValue, action: #selector(selectTheme(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = theme.rawValue
-            item.state = store.theme == theme ? .on : .off
+            item.state = (!store.autoDailyTheme && store.theme == theme) ? .on : .off
             themeMenu.addItem(item)
         }
         let themeRoot = NSMenuItem(title: "主题配色", action: nil, keyEquivalent: "")
@@ -244,10 +304,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         store.isCompact.toggle()
     }
 
+    @objc private func toggleAutoDailyTheme() {
+        store.autoDailyTheme.toggle()
+    }
+
     @objc private func selectTheme(_ sender: NSMenuItem) {
         if let raw = sender.representedObject as? String,
            let theme = GlassTheme(rawValue: raw) {
-            store.theme = theme
+            store.selectManualTheme(theme)
         }
     }
 

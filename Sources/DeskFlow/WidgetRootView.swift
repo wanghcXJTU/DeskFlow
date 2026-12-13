@@ -254,9 +254,32 @@ struct WidgetRootView: View {
                         .background(store.theme.primaryAccent.opacity(0.14), in: Capsule())
                 }
 
-                Text(formattedChineseDate(store.now))
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text(formattedChineseDate(store.now))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+
+                    if let w = store.weather {
+                        Button {
+                            store.refreshWeatherNow()
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: w.symbolName)
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .symbolRenderingMode(.multicolor)
+                                Text("\(w.tempC)°")
+                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                    .monospacedDigit()
+                            }
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Color.primary.opacity(0.06), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(w.city) · \(w.condition) \(w.tempC)°C（点击刷新）")
+                    }
+                }
             }
 
             Spacer(minLength: 4)
@@ -278,7 +301,7 @@ struct WidgetRootView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .help("切换主题配色（当前：\(store.theme.rawValue)）")
+                .help("切换主题（当前：\(store.theme.rawValue)\(store.autoDailyTheme ? " · 每日自动" : "")）")
 
                 GlassIconButton(
                     icon: store.layerMode == .floating ? "pin.fill" : "pin",

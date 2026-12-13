@@ -33,7 +33,7 @@ cp "$ICON_PNG"    "$ICONSET_DIR/icon_512x512@2x.png"
 
 iconutil -c icns "$ICONSET_DIR" -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns" || cp "$ICON_PNG" "$APP_BUNDLE/Contents/Resources/AppIcon.png"
 
-echo "==> 编译 $APP_NAME 2.0 (Release arm64)..."
+echo "==> 编译 $APP_NAME 2.2 (Release arm64)..."
 swiftc \
   -O \
   -swift-version 5 \
@@ -45,6 +45,7 @@ swiftc \
   -framework Combine \
   -framework AVFoundation \
   -framework IOKit \
+  -framework Carbon \
   "$PROJECT_DIR"/Sources/DeskFlow/*.swift \
   -o "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
@@ -72,9 +73,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.0.0</string>
+    <string>2.2.0</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

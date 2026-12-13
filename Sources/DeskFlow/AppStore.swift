@@ -15,6 +15,15 @@ final class AppStore: ObservableObject {
             scheduleSave()
         }
     }
+    @Published var autoDailyTheme: Bool = true {
+        didSet {
+            if autoDailyTheme {
+                applyDailyRecommendedTheme()
+            }
+            onWindowConfigChanged?()
+            scheduleSave()
+        }
+    }
     @Published var layerMode: WindowLayerMode = .desktop {
         didSet {
             onWindowConfigChanged?()
@@ -53,8 +62,9 @@ final class AppStore: ObservableObject {
     @Published var notes: [NoteItem] = [] { didSet { scheduleSave() } }
     @Published var selectedNoteId: UUID? { didSet { scheduleSave() } }
 
-    // MARK: - 倒数日数据
+    // MARK: - 倒数日与微习惯数据
     @Published var countdowns: [CountdownItem] = [] { didSet { scheduleSave() } }
+    @Published var habits: [HabitItem] = [] { didSet { scheduleSave() } }
 
     // MARK: - 剪贴板历史与常用片段
     @Published var clipboardHistory: [ClipboardEntry] = [] { didSet { scheduleSave() } }
@@ -76,9 +86,10 @@ final class AppStore: ObservableObject {
         didSet { soundEngine.update(kind: ambientSound, volume: ambientVolume) }
     }
 
-    // MARK: - 实时时钟与系统指标
+    // MARK: - 实时时钟、天气与系统指标
     @Published var now: Date = Date()
     @Published var metrics: SystemMetrics = SystemMetrics()
+    @Published var weather: WeatherSnapshot? = nil
 
     // 窗口位置
     var windowX: Double?
@@ -91,8 +102,10 @@ final class AppStore: ObservableObject {
 
     private let soundEngine = AmbientSoundEngine()
     private let systemMonitor = SystemMonitor()
+    private let weatherService = WeatherService()
     private var clockTimer: Timer?
     private var metricsTimer: Timer?
+    private var weatherTimer: Timer?
     private var pomodoroTimer: Timer?
     private var clipboardTimer: Timer?
     private var lastPasteboardChangeCount: Int = NSPasteboard.general.changeCount
@@ -101,10 +114,14 @@ final class AppStore: ObservableObject {
 
     private init() {
         loadState()
+        if autoDailyTheme {
+            theme = GlassTheme.recommended(for: Date())
+        }
         metrics = systemMonitor.sample()
         startClock()
         startMetricsPolling()
         startClipboardMonitoring()
+        startWeatherPolling()
     }
 
     // MARK: - 计算属性
@@ -187,8 +204,79 @@ final class AppStore: ObservableObject {
     // MARK: - 主题切换
 
     func cycleTheme() {
+        autoDailyTheme = false
         withAnimation(.easeInOut(duration: 0.35)) {
             theme = theme.next()
+        }
+    }
+
+    func selectManualTheme(_ newTheme: GlassTheme) {
+        autoDailyTheme = false
+        withAnimation(.easeInOut(duration: 0.35)) {
+            theme = newTheme
+        }
+    }
+
+    func applyDailyRecommendedTheme() {
+        let recommended = GlassTheme.recommended(for: now)
+        if theme != recommended {
+            withAnimation(.easeInOut(duration: 0.45)) {
+                theme = recommended
+            }
+        }
+    }
+
+    // MARK: - 每日微习惯打卡
+
+    func incrementHabit(_ id: UUID) {
+        guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
+        withAnimation(.spring(response: 0.25, dampingFraction: 0.78)) {
+            if habits[idx].currentCount >= habits[idx].targetCount {
+                habits[idx].currentCount = 0
+            } else {
+                habits[idx].currentCount += 1
+            }
+        }
+    }
+
+    func addHabit(title: String, targetCount: Int = 1, unit: String = "次", icon: String = "checkmark.seal.fill") {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let item = HabitItem(title: trimmed, icon: icon, unit: unit, targetCount: max(1, targetCount))
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+            habits.append(item)
+        }
+    }
+
+    func deleteHabit(_ id: UUID) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            habits.removeAll { $0.id == id }
+        }
+    }
+
+    // MARK: - 实时天气刷新
+
+    func refreshWeatherNow() {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let snapshot = await self.weatherService.fetchCurrentWeather() {
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    self.weather = snapshot
+                }
+            }
+        }
+    }
+
+    private func startWeatherPolling() {
+        refreshWeatherNow()
+        weatherTimer?.invalidate()
+        weatherTimer = Timer.scheduledTimer(withTimeInterval: 1800.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshWeatherNow()
+            }
+        }
+        if let timer = weatherTimer {
+            RunLoop.main.add(timer, forMode: .common)
         }
     }
 
@@ -522,6 +610,12 @@ final class AppStore: ObservableObject {
             statsDateString = today
             todayFocusCount = 0
             todayFocusMinutes = 0
+            for idx in habits.indices {
+                habits[idx].currentCount = 0
+            }
+            if autoDailyTheme {
+                applyDailyRecommendedTheme()
+            }
         }
     }
 
@@ -558,12 +652,14 @@ final class AppStore: ObservableObject {
             todos: todos,
             notes: notes,
             countdowns: countdowns,
+            habits: habits,
             clipboardHistory: clipboardHistory,
             snippets: snippets,
             isClipboardPaused: isClipboardPaused,
             selectedNoteId: selectedNoteId,
             activeTab: activeTab,
             theme: theme,
+            autoDailyTheme: autoDailyTheme,
             layerMode: layerMode,
             appearance: appearance,
             opacityLevel: opacityLevel,
@@ -589,12 +685,14 @@ final class AppStore: ObservableObject {
         todos = state.todos
         notes = state.notes.isEmpty ? [NoteItem(title: "随手记", content: "", colorTag: .blue)] : state.notes
         countdowns = state.countdowns ?? defaultCountdowns()
+        habits = state.habits ?? defaultHabits()
         clipboardHistory = state.clipboardHistory ?? []
         snippets = state.snippets ?? defaultSnippets()
         isClipboardPaused = state.isClipboardPaused ?? false
         selectedNoteId = state.selectedNoteId ?? notes.first?.id
         activeTab = state.activeTab
-        theme = state.theme ?? .aurora
+        autoDailyTheme = state.autoDailyTheme ?? true
+        theme = autoDailyTheme ? GlassTheme.recommended(for: Date()) : (state.theme ?? .christmas)
         layerMode = state.layerMode
         appearance = state.appearance
         opacityLevel = state.opacityLevel
@@ -619,6 +717,14 @@ final class AppStore: ObservableObject {
         ]
     }
 
+    private func defaultHabits() -> [HabitItem] {
+        [
+            HabitItem(title: "喝水", icon: "drop.fill", unit: "杯", targetCount: 8),
+            HabitItem(title: "起身拉伸", icon: "figure.walk", unit: "次", targetCount: 3),
+            HabitItem(title: "护眼远眺", icon: "eye.fill", unit: "次", targetCount: 4)
+        ]
+    }
+
     private func defaultSnippets() -> [TextSnippet] {
         [
             TextSnippet(title: "会议回复模板", content: "收到，我这边确认一下后同步给你～"),
@@ -640,6 +746,7 @@ final class AppStore: ObservableObject {
         notes = [defaultNote]
         selectedNoteId = defaultNote.id
         countdowns = defaultCountdowns()
+        habits = defaultHabits()
         snippets = defaultSnippets()
     }
 }

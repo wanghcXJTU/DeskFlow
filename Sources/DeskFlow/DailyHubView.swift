@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// 第四模块：日常中枢（迷你月历 + 倒数日 + 实时系统状态）
+/// 第四模块：日常中枢（系统状态 + 每日微习惯打卡 + 迷你月历 + 倒数日）
 struct DailyHubView: View {
     @EnvironmentObject private var store: AppStore
     @State private var displayedMonth: Date = Date()
     @State private var isAddingCountdown = false
     @State private var newCountdownTitle = ""
     @State private var newCountdownDate = Date().addingTimeInterval(86400 * 7)
+    @State private var isAddingHabit = false
+    @State private var newHabitTitle = ""
+    @State private var newHabitTarget = 3
 
     private let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
 
@@ -14,6 +17,7 @@ struct DailyHubView: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 10) {
                 systemMetricsStrip
+                habitsSection
                 miniCalendarCard
                 countdownSection
             }
@@ -88,6 +92,80 @@ struct DailyHubView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5)
+        )
+    }
+
+    // MARK: - 每日微习惯打卡卡片
+
+    private var habitsSection: some View {
+        VStack(spacing: 7) {
+            HStack {
+                HStack(spacing: 5) {
+                    Image(systemName: "drop.circle.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(store.theme.secondaryAccent)
+                    Text("每日微习惯")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+
+                Spacer()
+
+                Button {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                        isAddingHabit.toggle()
+                    }
+                } label: {
+                    Image(systemName: isAddingHabit ? "xmark" : "plus")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .background(Color.primary.opacity(0.07), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help(isAddingHabit ? "取消" : "添加微习惯")
+            }
+
+            if isAddingHabit {
+                HStack(spacing: 6) {
+                    TextField("习惯名（如：阅读/背单词）", text: $newHabitTitle)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+
+                    Stepper("\(newHabitTarget)次", value: $newHabitTarget, in: 1...20)
+                        .font(.system(size: 11, weight: .medium))
+                        .controlSize(.small)
+
+                    Button("添加") {
+                        store.addHabit(title: newHabitTitle, targetCount: newHabitTarget)
+                        newHabitTitle = ""
+                        newHabitTarget = 3
+                        isAddingHabit = false
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(store.theme.gradient, in: Capsule())
+                    .disabled(newHabitTitle.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .transition(.opacity)
+            }
+
+            VStack(spacing: 5) {
+                ForEach(store.habits) { habit in
+                    HabitRowView(habit: habit)
+                }
+            }
+        }
+        .padding(11)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
         )
     }
 
@@ -366,5 +444,75 @@ private struct CountdownRowView: View {
         let f = DateFormatter()
         f.dateFormat = "yyyy.MM.dd"
         return f.string(from: date)
+    }
+}
+
+private struct HabitRowView: View {
+    @EnvironmentObject private var store: AppStore
+    let habit: HabitItem
+    @State private var isHovering = false
+
+    private var progress: Double {
+        guard habit.targetCount > 0 else { return 0 }
+        return min(1.0, Double(habit.currentCount) / Double(habit.targetCount))
+    }
+
+    private var isDone: Bool {
+        habit.currentCount >= habit.targetCount
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: isDone ? "checkmark.circle.fill" : habit.icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(isDone ? .green : store.theme.secondaryAccent)
+                .frame(width: 22, height: 22)
+                .background((isDone ? Color.green : store.theme.secondaryAccent).opacity(0.14), in: Circle())
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(habit.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(isDone ? .secondary : .primary)
+                    Spacer()
+                    Text("\(habit.currentCount)/\(habit.targetCount) \(habit.unit)")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(isDone ? .green : .secondary)
+                }
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(0.08))
+                        Capsule()
+                            .fill(isDone ? AnyShapeStyle(Color.green.opacity(0.85)) : AnyShapeStyle(store.theme.gradient))
+                            .frame(width: max(progress > 0 ? 5 : 0, geo.size.width * progress))
+                            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: progress)
+                    }
+                }
+                .frame(height: 3.5)
+            }
+
+            if isHovering {
+                Button {
+                    store.deleteHabit(habit.id)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("删除习惯")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(Color.primary.opacity(isHovering ? 0.085 : 0.04), in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            store.incrementHabit(habit.id)
+        }
+        .onHover { isHovering = $0 }
+        .help("点击打卡 +1（达标后再点可重置）")
     }
 }

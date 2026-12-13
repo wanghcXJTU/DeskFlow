@@ -71,8 +71,8 @@ final class DesktopPanel: NSPanel {
 
         switch store.appearance {
         case .system:
-            // 冬日圣诞主题默认启用通透深冬夜幕玻璃，让雪花与暖光灯串立体出彩
-            appearance = store.theme.isChristmas ? NSAppearance(named: .vibrantDark) : nil
+            // 圣诞、赛博霓虹、星夜曜黑默认启用通透深色玻璃，让光影特效立体出彩
+            appearance = store.theme.prefersDarkGlass ? NSAppearance(named: .vibrantDark) : nil
         case .light:
             appearance = NSAppearance(named: .vibrantLight)
         case .dark:
