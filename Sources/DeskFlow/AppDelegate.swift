@@ -1,0 +1,293 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let store = AppStore.shared
+    private var panel: DesktopPanel!
+    private var statusItem: NSStatusItem!
+
+    private let widgetWidth: CGFloat = 380
+    private let expandedHeight: CGFloat = 528
+    private let compactHeight: CGFloat = 58
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+
+        setupPanel()
+        setupStatusBar()
+        bindStoreCallbacks()
+
+        panel.orderFrontRegardless()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        store.shutdownAudio()
+        store.saveStateNow()
+    }
+
+    // MARK: - 桌面窗口初始化
+
+    private func setupPanel() {
+        let initialHeight = store.isCompact ? compactHeight : expandedHeight
+        let initialOrigin = resolvedInitialOrigin(height: initialHeight)
+        let rect = NSRect(origin: initialOrigin, size: NSSize(width: widgetWidth, height: initialHeight))
+
+        panel = DesktopPanel(contentRect: rect)
+        panel.delegate = self
+
+        let rootView = WidgetRootView()
+            .environmentObject(store)
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.wantsLayer = true
+        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+
+        panel.contentView = hostingView
+        panel.applyConfig(store: store)
+    }
+
+    private func resolvedInitialOrigin(height: CGFloat) -> NSPoint {
+        if let x = store.windowX, let y = store.windowY {
+            let point = NSPoint(x: x, y: y)
+            let inAnyScreen = NSScreen.screens.contains { screen in
+                screen.visibleFrame.insetBy(dx: -120, dy: -120).contains(point)
+            }
+            if inAnyScreen {
+                return point
+            }
+        }
+        return defaultTopRightOrigin(height: height)
+    }
+
+    private func defaultTopRightOrigin(height: CGFloat) -> NSPoint {
+        let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let margin: CGFloat = 28
+        return NSPoint(
+            x: screenFrame.maxX - widgetWidth - margin,
+            y: screenFrame.maxY - height - margin
+        )
+    }
+
+    private func bindStoreCallbacks() {
+        store.onWindowConfigChanged = { [weak self] in
+            guard let self else { return }
+            self.panel.applyConfig(store: self.store)
+            self.rebuildStatusMenu()
+        }
+
+        store.onCompactModeChanged = { [weak self] isCompact in
+            guard let self else { return }
+            self.resizePanel(compact: isCompact)
+            self.rebuildStatusMenu()
+        }
+
+        store.onStatusBarUpdate = { [weak self] in
+            self?.updateStatusBarTitle()
+        }
+    }
+
+    private func resizePanel(compact: Bool) {
+        let targetHeight = compact ? compactHeight : expandedHeight
+        var frame = panel.frame
+        let topY = frame.maxY
+        frame.size.height = targetHeight
+        frame.size.width = widgetWidth
+        frame.origin.y = topY - targetHeight
+
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.22
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().setFrame(frame, display: true)
+        }
+        store.updateWindowPosition(x: Double(frame.origin.x), y: Double(frame.origin.y))
+    }
+
+    // MARK: - NSWindowDelegate
+
+    func windowDidMove(_ notification: Notification) {
+        let origin = panel.frame.origin
+        store.updateWindowPosition(x: Double(origin.x), y: Double(origin.y))
+    }
+
+    // MARK: - 顶部菜单栏控制
+
+    private func setupStatusBar() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        updateStatusBarTitle()
+        rebuildStatusMenu()
+    }
+
+    private func updateStatusBarTitle() {
+        guard let button = statusItem?.button else { return }
+        let symbolName = store.isTimerRunning ? "timer" : "sparkles.rectangle.stack"
+        button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "DeskFlow")
+        button.imagePosition = .imageLeading
+
+        if store.isTimerRunning {
+            button.title = " \(store.formattedRemaining)"
+            button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        } else {
+            button.title = ""
+        }
+    }
+
+    private func rebuildStatusMenu() {
+        let menu = NSMenu()
+
+        let visibleItem = NSMenuItem(
+            title: panel.isVisible ? "隐藏桌面插件" : "显示桌面插件",
+            action: #selector(toggleVisibility),
+            keyEquivalent: "h"
+        )
+        visibleItem.target = self
+        menu.addItem(visibleItem)
+
+        let compactItem = NSMenuItem(
+            title: store.isCompact ? "展开完整面板" : "收起为迷你胶囊",
+            action: #selector(toggleCompact),
+            keyEquivalent: "m"
+        )
+        compactItem.target = self
+        menu.addItem(compactItem)
+
+        menu.addItem(.separator())
+
+        // 5 套主题配色子菜单
+        let themeMenu = NSMenu()
+        for theme in GlassTheme.allCases {
+            let item = NSMenuItem(title: theme.rawValue, action: #selector(selectTheme(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = theme.rawValue
+            item.state = store.theme == theme ? .on : .off
+            themeMenu.addItem(item)
+        }
+        let themeRoot = NSMenuItem(title: "主题配色", action: nil, keyEquivalent: "")
+        themeRoot.submenu = themeMenu
+        menu.addItem(themeRoot)
+
+        // 玻璃外观子菜单
+        let appearanceMenu = NSMenu()
+        for style in GlassAppearance.allCases {
+            let item = NSMenuItem(title: style.rawValue, action: #selector(selectAppearance(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = style.rawValue
+            item.state = store.appearance == style ? .on : .off
+            appearanceMenu.addItem(item)
+        }
+        let appearanceRoot = NSMenuItem(title: "玻璃外观", action: nil, keyEquivalent: "")
+        appearanceRoot.submenu = appearanceMenu
+        menu.addItem(appearanceRoot)
+
+        // 透明度子菜单
+        let opacityMenu = NSMenu()
+        let presets: [(String, Double)] = [
+            ("轻盈通透 (84%)", 0.84),
+            ("精致毛玻璃 (94%)", 0.94),
+            ("清晰饱满 (100%)", 1.00)
+        ]
+        for (title, value) in presets {
+            let item = NSMenuItem(title: title, action: #selector(selectOpacity(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = value
+            item.state = abs(store.opacityLevel - value) < 0.03 ? .on : .off
+            opacityMenu.addItem(item)
+        }
+        let opacityRoot = NSMenuItem(title: "窗口透明度", action: nil, keyEquivalent: "")
+        opacityRoot.submenu = opacityMenu
+        menu.addItem(opacityRoot)
+
+        menu.addItem(.separator())
+
+        let desktopItem = NSMenuItem(title: "贴在桌面（不遮挡窗口）", action: #selector(setDesktopLayer), keyEquivalent: "")
+        desktopItem.target = self
+        desktopItem.state = store.layerMode == .desktop ? .on : .off
+        menu.addItem(desktopItem)
+
+        let floatingItem = NSMenuItem(title: "悬浮置顶（始终最前）", action: #selector(setFloatingLayer), keyEquivalent: "")
+        floatingItem.target = self
+        floatingItem.state = store.layerMode == .floating ? .on : .off
+        menu.addItem(floatingItem)
+
+        let lockItem = NSMenuItem(
+            title: store.isLocked ? "解锁窗口拖动" : "锁定窗口位置",
+            action: #selector(toggleLock),
+            keyEquivalent: ""
+        )
+        lockItem.target = self
+        menu.addItem(lockItem)
+
+        let resetPosItem = NSMenuItem(title: "移回桌面右上角", action: #selector(resetPosition), keyEquivalent: "")
+        resetPosItem.target = self
+        menu.addItem(resetPosItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(title: "退出 DeskFlow", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+    }
+
+    // MARK: - 菜单动作
+
+    @objc private func toggleVisibility() {
+        if panel.isVisible {
+            panel.orderOut(nil)
+        } else {
+            panel.orderFrontRegardless()
+        }
+        rebuildStatusMenu()
+    }
+
+    @objc private func toggleCompact() {
+        store.isCompact.toggle()
+    }
+
+    @objc private func selectTheme(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String,
+           let theme = GlassTheme(rawValue: raw) {
+            store.theme = theme
+        }
+    }
+
+    @objc private func setDesktopLayer() {
+        store.layerMode = .desktop
+    }
+
+    @objc private func setFloatingLayer() {
+        store.layerMode = .floating
+        panel.orderFrontRegardless()
+    }
+
+    @objc private func toggleLock() {
+        store.isLocked.toggle()
+    }
+
+    @objc private func selectAppearance(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String,
+           let style = GlassAppearance(rawValue: raw) {
+            store.appearance = style
+        }
+    }
+
+    @objc private func selectOpacity(_ sender: NSMenuItem) {
+        if let val = sender.representedObject as? Double {
+            store.opacityLevel = val
+        }
+    }
+
+    @objc private func resetPosition() {
+        let height = store.isCompact ? compactHeight : expandedHeight
+        let origin = defaultTopRightOrigin(height: height)
+        panel.setFrameOrigin(origin)
+        store.updateWindowPosition(x: Double(origin.x), y: Double(origin.y))
+        panel.orderFrontRegardless()
+    }
+
+    @objc private func quitApp() {
+        store.shutdownAudio()
+        store.saveStateNow()
+        NSApp.terminate(nil)
+    }
+}

@@ -1,0 +1,16 @@
+# macOS 系统文件
+.DS_Store
+._*
+
+# Swift / Xcode 构建产物
+.build/
+.swiftpm/
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+*.xcuserstate
+
+# 本地打包产物（可通过 ./build_app.sh 一键重新生成）
+DeskFlow.app/
+*.dmg
+*.zip

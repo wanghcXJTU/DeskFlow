@@ -1,0 +1,370 @@
+import SwiftUI
+
+/// 第四模块：日常中枢（迷你月历 + 倒数日 + 实时系统状态）
+struct DailyHubView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var displayedMonth: Date = Date()
+    @State private var isAddingCountdown = false
+    @State private var newCountdownTitle = ""
+    @State private var newCountdownDate = Date().addingTimeInterval(86400 * 7)
+
+    private let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 10) {
+                systemMetricsStrip
+                miniCalendarCard
+                countdownSection
+            }
+            .padding(.bottom, 2)
+        }
+        .onAppear {
+            store.refreshMetricsNow()
+        }
+    }
+
+    // MARK: - 实时系统状态微卡片（CPU / 内存 / 电池）
+
+    private var systemMetricsStrip: some View {
+        HStack(spacing: 7) {
+            metricTile(
+                icon: "cpu",
+                label: "CPU",
+                value: "\(Int(store.metrics.cpuUsage * 100))%",
+                progress: store.metrics.cpuUsage,
+                color: store.theme.primaryAccent
+            )
+
+            metricTile(
+                icon: "memorychip",
+                label: "内存",
+                value: String(format: "%.1fG", store.metrics.memoryUsedGB),
+                progress: store.metrics.memoryUsage,
+                color: store.theme.secondaryAccent
+            )
+
+            if let battery = store.metrics.batteryLevel {
+                metricTile(
+                    icon: store.metrics.isCharging ? "battery.100.bolt" : "battery.75",
+                    label: store.metrics.isCharging ? "充电中" : "电量",
+                    value: "\(battery)%",
+                    progress: Double(battery) / 100.0,
+                    color: battery <= 20 ? .red : .green
+                )
+            }
+        }
+    }
+
+    private func metricTile(icon: String, label: String, value: String, progress: Double, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(color)
+                Text(label)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text(value)
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+            }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.08))
+                    Capsule()
+                        .fill(color.opacity(0.85))
+                        .frame(width: max(4, geo.size.width * min(1, max(0, progress))))
+                        .animation(.easeOut(duration: 0.35), value: progress)
+                }
+            }
+            .frame(height: 3.5)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 8)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5)
+        )
+    }
+
+    // MARK: - 迷你月历卡片
+
+    private var miniCalendarCard: some View {
+        VStack(spacing: 7) {
+            HStack {
+                Text(monthTitle(displayedMonth))
+                    .font(.system(size: 12.5, weight: .semibold))
+
+                Spacer()
+
+                Button {
+                    shiftMonth(by: -1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 20, height: 20)
+                        .background(Color.primary.opacity(0.06), in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    displayedMonth = Date()
+                } label: {
+                    Text("今")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(store.theme.primaryAccent)
+                        .frame(width: 20, height: 20)
+                        .background(store.theme.primaryAccent.opacity(0.14), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help("回到本月")
+
+                Button {
+                    shiftMonth(by: 1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 20, height: 20)
+                        .background(Color.primary.opacity(0.06), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            // 星期表头
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 3) {
+                ForEach(weekdays, id: \.self) { wd in
+                    Text(wd)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(height: 16)
+                }
+
+                ForEach(calendarDays(for: displayedMonth), id: \.id) { cell in
+                    if let day = cell.day {
+                        Text("\(day)")
+                            .font(.system(size: 11, weight: cell.isToday ? .bold : .medium, design: .rounded))
+                            .foregroundStyle(cell.isToday ? .white : .primary)
+                            .frame(width: 24, height: 22)
+                            .background {
+                                if cell.isToday {
+                                    Circle().fill(store.theme.gradient)
+                                }
+                            }
+                    } else {
+                        Color.clear.frame(height: 22)
+                    }
+                }
+            }
+        }
+        .padding(11)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
+        )
+    }
+
+    // MARK: - 倒数日卡片
+
+    private var countdownSection: some View {
+        VStack(spacing: 7) {
+            HStack {
+                HStack(spacing: 5) {
+                    Image(systemName: "calendar.badge.clock")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(store.theme.primaryAccent)
+                    Text("倒数日")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+
+                Spacer()
+
+                Button {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                        isAddingCountdown.toggle()
+                    }
+                } label: {
+                    Image(systemName: isAddingCountdown ? "xmark" : "plus")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .background(Color.primary.opacity(0.07), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help(isAddingCountdown ? "取消" : "添加倒数日")
+            }
+
+            if isAddingCountdown {
+                VStack(spacing: 7) {
+                    TextField("事件名称（如：发薪日 / 旅行）", text: $newCountdownTitle)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+
+                    HStack {
+                        DatePicker("", selection: $newCountdownDate, displayedComponents: .date)
+                            .labelsHidden()
+                            .datePickerStyle(.compact)
+                            .controlSize(.small)
+
+                        Spacer()
+
+                        Button("添加") {
+                            store.addCountdown(title: newCountdownTitle, targetDate: newCountdownDate)
+                            newCountdownTitle = ""
+                            isAddingCountdown = false
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(store.theme.gradient, in: Capsule())
+                        .disabled(newCountdownTitle.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+                .padding(9)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+                .transition(.opacity)
+            }
+
+            ForEach(store.countdowns) { item in
+                CountdownRowView(item: item)
+            }
+        }
+        .padding(11)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
+        )
+    }
+
+    // MARK: - 日历辅助计算
+
+    private struct CalendarCell: Identifiable {
+        let id: Int
+        let day: Int?
+        let isToday: Bool
+    }
+
+    private func shiftMonth(by value: Int) {
+        if let next = Calendar.current.date(byAdding: .month, value: value, to: displayedMonth) {
+            displayedMonth = next
+        }
+    }
+
+    private func monthTitle(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "yyyy年 M月"
+        return f.string(from: date)
+    }
+
+    private func calendarDays(for date: Date) -> [CalendarCell] {
+        var cal = Calendar.current
+        cal.firstWeekday = 2 // 周一开始
+        guard let monthInterval = cal.dateInterval(of: .month, for: date),
+              let dayRange = cal.range(of: .day, in: .month, for: date) else {
+            return []
+        }
+
+        let firstWeekday = cal.component(.weekday, from: monthInterval.start)
+        let leadingEmpty = (firstWeekday + 5) % 7
+        var cells: [CalendarCell] = []
+        var idx = 0
+
+        for _ in 0..<leadingEmpty {
+            cells.append(CalendarCell(id: idx, day: nil, isToday: false))
+            idx += 1
+        }
+
+        let todayComps = cal.dateComponents([.year, .month, .day], from: store.now)
+        let dispComps = cal.dateComponents([.year, .month], from: date)
+        let isSameMonth = (todayComps.year == dispComps.year && todayComps.month == dispComps.month)
+
+        for d in dayRange {
+            cells.append(CalendarCell(id: idx, day: d, isToday: isSameMonth && todayComps.day == d))
+            idx += 1
+        }
+        return cells
+    }
+}
+
+private struct CountdownRowView: View {
+    @EnvironmentObject private var store: AppStore
+    let item: CountdownItem
+    @State private var isHovering = false
+
+    var body: some View {
+        let days = store.daysRemaining(to: item.targetDate)
+        HStack(spacing: 8) {
+            Image(systemName: item.icon)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(store.theme.primaryAccent)
+                .frame(width: 24, height: 24)
+                .background(store.theme.primaryAccent.opacity(0.14), in: Circle())
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .lineLimit(1)
+                Text(shortDate(item.targetDate))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            if isHovering {
+                Button {
+                    store.deleteCountdown(item.id)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("删除倒数日")
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    if days > 0 {
+                        Text("\(days)")
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .foregroundStyle(store.theme.primaryAccent)
+                        Text("天")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    } else if days == 0 {
+                        Text("今天")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(store.theme.gradient, in: Capsule())
+                    } else {
+                        Text("已过 \(-days) 天")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(Color.primary.opacity(isHovering ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 10))
+        .onHover { isHovering = $0 }
+    }
+
+    private func shortDate(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy.MM.dd"
+        return f.string(from: date)
+    }
+}
