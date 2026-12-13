@@ -334,6 +334,8 @@ struct SystemMetrics {
     var memoryTotalGB: Double = 16.0
     var batteryLevel: Int? = nil      // 0...100
     var isCharging: Bool = false
+    var downloadBytesPerSec: Double = 0
+    var uploadBytesPerSec: Double = 0
 }
 
 /// 本地持久化状态快照（向后兼容旧版）
@@ -349,6 +351,7 @@ struct PersistedState: Codable {
     var activeTab: WidgetTab
     var theme: GlassTheme?
     var autoDailyTheme: Bool?
+    var weatherCity: String?
     var layerMode: WindowLayerMode
     var appearance: GlassAppearance
     var opacityLevel: Double

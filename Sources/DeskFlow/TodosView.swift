@@ -169,6 +169,8 @@ private struct TodoRowView: View {
     @EnvironmentObject private var store: AppStore
     let item: TodoItem
     @State private var isHovering = false
+    @State private var isEditing = false
+    @State private var editDraft = ""
 
     var body: some View {
         HStack(spacing: 9) {
@@ -182,15 +184,45 @@ private struct TodoRowView: View {
             }
             .buttonStyle(.plain)
 
-            Text(item.title)
-                .font(.system(size: 13))
-                .strikethrough(item.isCompleted, color: .secondary)
-                .foregroundStyle(item.isCompleted ? .secondary : .primary)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if isEditing {
+                TextField("修改待办内容", text: $editDraft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .onSubmit {
+                        store.updateTodoTitle(item.id, title: editDraft)
+                        isEditing = false
+                    }
+                    .onExitCommand {
+                        isEditing = false
+                    }
+            } else {
+                Text(item.title)
+                    .font(.system(size: 13))
+                    .strikethrough(item.isCompleted, color: .secondary)
+                    .foregroundStyle(item.isCompleted ? .secondary : .primary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        editDraft = item.title
+                        isEditing = true
+                    }
+            }
 
-            if isHovering {
-                HStack(spacing: 6) {
+            if isHovering && !isEditing {
+                HStack(spacing: 7) {
+                    if !item.isCompleted {
+                        Button {
+                            store.focusTodoInPomodoro(item.id)
+                        } label: {
+                            Image(systemName: "timer")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(store.focusedTodoId == item.id ? store.theme.primaryAccent : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("带此任务进入番茄钟专注")
+                    }
+
                     Button {
                         store.cyclePriority(item.id)
                     } label: {

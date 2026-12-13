@@ -90,6 +90,8 @@ final class AppStore: ObservableObject {
     @Published var now: Date = Date()
     @Published var metrics: SystemMetrics = SystemMetrics()
     @Published var weather: WeatherSnapshot? = nil
+    @Published var weatherCity: String = "" { didSet { scheduleSave() } }
+    @Published var focusedTodoId: UUID? = nil
 
     // 窗口位置
     var windowX: Double?
@@ -256,10 +258,16 @@ final class AppStore: ObservableObject {
 
     // MARK: - 实时天气刷新
 
+    func setWeatherCity(_ city: String) {
+        weatherCity = city.trimmingCharacters(in: .whitespacesAndNewlines)
+        refreshWeatherNow()
+    }
+
     func refreshWeatherNow() {
+        let city = weatherCity
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if let snapshot = await self.weatherService.fetchCurrentWeather() {
+            if let snapshot = await self.weatherService.fetchCurrentWeather(customCity: city) {
                 withAnimation(.easeInOut(duration: 0.3)) {
                     self.weather = snapshot
                 }
@@ -303,7 +311,26 @@ final class AppStore: ObservableObject {
         todos[idx].priority = todos[idx].priority.next()
     }
 
+    func updateTodoTitle(_ id: UUID, title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let idx = todos.firstIndex(where: { $0.id == id }) else { return }
+        todos[idx].title = trimmed
+    }
+
+    func focusTodoInPomodoro(_ id: UUID) {
+        focusedTodoId = id
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+            activeTab = .pomodoro
+        }
+    }
+
+    var focusedTodo: TodoItem? {
+        guard let id = focusedTodoId else { return nil }
+        return todos.first(where: { $0.id == id })
+    }
+
     func deleteTodo(_ id: UUID) {
+        if focusedTodoId == id { focusedTodoId = nil }
         withAnimation(.easeOut(duration: 0.2)) {
             todos.removeAll { $0.id == id }
         }
@@ -586,7 +613,7 @@ final class AppStore: ObservableObject {
 
     private func startMetricsPolling() {
         metricsTimer?.invalidate()
-        metricsTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+        metricsTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 // 仅在展开且切到「日常」页时高频刷新，平时极省资源
@@ -660,6 +687,7 @@ final class AppStore: ObservableObject {
             activeTab: activeTab,
             theme: theme,
             autoDailyTheme: autoDailyTheme,
+            weatherCity: weatherCity,
             layerMode: layerMode,
             appearance: appearance,
             opacityLevel: opacityLevel,
@@ -691,6 +719,7 @@ final class AppStore: ObservableObject {
         isClipboardPaused = state.isClipboardPaused ?? false
         selectedNoteId = state.selectedNoteId ?? notes.first?.id
         activeTab = state.activeTab
+        weatherCity = state.weatherCity ?? ""
         autoDailyTheme = state.autoDailyTheme ?? true
         theme = autoDailyTheme ? GlassTheme.recommended(for: Date()) : (state.theme ?? .christmas)
         layerMode = state.layerMode

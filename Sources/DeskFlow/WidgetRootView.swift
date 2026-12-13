@@ -4,6 +4,8 @@ struct WidgetRootView: View {
     @EnvironmentObject private var store: AppStore
     @Namespace private var tabNamespace
     @State private var themeToast: String? = nil
+    @State private var showWeatherPopover: Bool = false
+    @State private var cityDraft: String = ""
 
     var body: some View {
         ZStack {
@@ -15,13 +17,14 @@ struct WidgetRootView: View {
                 cornerRadius: 24
             )
 
-            // 主题氛围光晕层（液态玻璃灵魂）
-            if store.theme.isChristmas {
-                ChristmasOverlayView()
-                    .transition(.opacity)
-            } else {
+            // 主题氛围光晕层 + 多主题专属动态特效
+            if !store.theme.isChristmas {
                 ambientGlowLayer
                     .allowsHitTesting(false)
+            }
+            if !store.isCompact {
+                ThemeAmbientEffectsView(theme: store.theme)
+                    .transition(.opacity)
             }
 
             // 玻璃表面通透质感渐变
@@ -259,25 +262,72 @@ struct WidgetRootView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
 
-                    if let w = store.weather {
-                        Button {
-                            store.refreshWeatherNow()
-                        } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: w.symbolName)
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .symbolRenderingMode(.multicolor)
-                                Text("\(w.tempC)°")
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                    .monospacedDigit()
-                            }
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(Color.primary.opacity(0.06), in: Capsule())
+                    Button {
+                        cityDraft = store.weatherCity
+                        showWeatherPopover.toggle()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: store.weather?.symbolName ?? "cloud.sun")
+                                .font(.system(size: 10, weight: .semibold))
+                                .symbolRenderingMode(.multicolor)
+                            Text(store.weather.map { "\($0.tempC)°" } ?? "天气")
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
                         }
-                        .buttonStyle(.plain)
-                        .help("\(w.city) · \(w.condition) \(w.tempC)°C（点击刷新）")
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(store.weather.map { "\($0.city) · \($0.condition) \($0.tempC)°C（点击设置城市或刷新）" } ?? "点击设置天气城市")
+                    .popover(isPresented: $showWeatherPopover, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(store.weather.map { "\($0.city) · \($0.condition) \($0.tempC)°C" } ?? "实时天气设置")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Spacer()
+                                Button {
+                                    store.refreshWeatherNow()
+                                } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                                .buttonStyle(.plain)
+                                .help("立即刷新")
+                            }
+
+                            TextField("输入城市（如 北京 / 西安，留空自动定位）", text: $cityDraft)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 12))
+                                .frame(width: 220)
+                                .onSubmit {
+                                    store.setWeatherCity(cityDraft)
+                                    showWeatherPopover = false
+                                }
+
+                            HStack {
+                                Button("自动定位") {
+                                    cityDraft = ""
+                                    store.setWeatherCity("")
+                                    showWeatherPopover = false
+                                }
+                                .font(.system(size: 11))
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+
+                                Spacer()
+
+                                Button("保存") {
+                                    store.setWeatherCity(cityDraft)
+                                    showWeatherPopover = false
+                                }
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                            }
+                        }
+                        .padding(12)
                     }
                 }
             }

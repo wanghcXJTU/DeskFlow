@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 @MainActor
@@ -280,6 +281,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         resetPosItem.target = self
         menu.addItem(resetPosItem)
 
+        let launchAtLoginItem = NSMenuItem(
+            title: "开机自动启动",
+            action: #selector(toggleLaunchAtLogin),
+            keyEquivalent: ""
+        )
+        launchAtLoginItem.target = self
+        launchAtLoginItem.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
+        menu.addItem(launchAtLoginItem)
+
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: "退出 DeskFlow", action: #selector(quitApp), keyEquivalent: "q")
@@ -347,6 +357,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.setFrameOrigin(origin)
         store.updateWindowPosition(x: Double(origin.x), y: Double(origin.y))
         panel.orderFrontRegardless()
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled {
+                try SMAppService.mainApp.unregister()
+            } else {
+                try SMAppService.mainApp.register()
+            }
+        } catch {
+            // 非 /Applications 路径或系统策略阻止时静默忽略，刷新菜单状态
+        }
+        rebuildStatusMenu()
     }
 
     @objc private func quitApp() {

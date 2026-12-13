@@ -34,6 +34,42 @@ struct PomodoroView: View {
                 }
             }
 
+            // 当前聚焦的待办联动微胶囊
+            if let focused = store.focusedTodo {
+                HStack(spacing: 6) {
+                    Button {
+                        store.toggleTodo(focused.id)
+                    } label: {
+                        Image(systemName: focused.isCompleted ? "checkmark.circle.fill" : "target")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(focused.isCompleted ? .green : store.pomodoroPhase.accentColor)
+                    }
+                    .buttonStyle(.plain)
+                    .help("勾选完成该任务")
+
+                    Text(focused.title)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .strikethrough(focused.isCompleted)
+                        .foregroundStyle(focused.isCompleted ? .secondary : .primary)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        store.focusedTodoId = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("取消任务联动")
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(store.pomodoroPhase.accentColor.opacity(0.12), in: Capsule())
+            }
+
             // 双层光晕环形表盘
             ZStack {
                 if store.isTimerRunning {

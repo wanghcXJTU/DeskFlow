@@ -28,35 +28,79 @@ struct DailyHubView: View {
         }
     }
 
-    // MARK: - 实时系统状态微卡片（CPU / 内存 / 电池）
+    // MARK: - 实时系统状态微卡片（CPU / 内存 / 电池 + 实时网速）
 
     private var systemMetricsStrip: some View {
-        HStack(spacing: 7) {
-            metricTile(
-                icon: "cpu",
-                label: "CPU",
-                value: "\(Int(store.metrics.cpuUsage * 100))%",
-                progress: store.metrics.cpuUsage,
-                color: store.theme.primaryAccent
-            )
-
-            metricTile(
-                icon: "memorychip",
-                label: "内存",
-                value: String(format: "%.1fG", store.metrics.memoryUsedGB),
-                progress: store.metrics.memoryUsage,
-                color: store.theme.secondaryAccent
-            )
-
-            if let battery = store.metrics.batteryLevel {
+        VStack(spacing: 6) {
+            HStack(spacing: 7) {
                 metricTile(
-                    icon: store.metrics.isCharging ? "battery.100.bolt" : "battery.75",
-                    label: store.metrics.isCharging ? "充电中" : "电量",
-                    value: "\(battery)%",
-                    progress: Double(battery) / 100.0,
-                    color: battery <= 20 ? .red : .green
+                    icon: "cpu",
+                    label: "CPU",
+                    value: "\(Int(store.metrics.cpuUsage * 100))%",
+                    progress: store.metrics.cpuUsage,
+                    color: store.theme.primaryAccent
                 )
+
+                metricTile(
+                    icon: "memorychip",
+                    label: "内存",
+                    value: String(format: "%.1fG", store.metrics.memoryUsedGB),
+                    progress: store.metrics.memoryUsage,
+                    color: store.theme.secondaryAccent
+                )
+
+                if let battery = store.metrics.batteryLevel {
+                    metricTile(
+                        icon: store.metrics.isCharging ? "battery.100.bolt" : "battery.75",
+                        label: store.metrics.isCharging ? "充电中" : "电量",
+                        value: "\(battery)%",
+                        progress: Double(battery) / 100.0,
+                        color: battery <= 20 ? .red : .green
+                    )
+                }
             }
+
+            // 实时上传/下载网速微条
+            HStack(spacing: 12) {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(store.theme.secondaryAccent)
+                    Text("下载")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(formatSpeed(store.metrics.downloadBytesPerSec))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                }
+
+                Spacer()
+
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(store.theme.primaryAccent)
+                    Text("上传")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(formatSpeed(store.metrics.uploadBytesPerSec))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+
+    private func formatSpeed(_ bytesPerSec: Double) -> String {
+        if bytesPerSec >= 1_048_576 {
+            return String(format: "%.1f MB/s", bytesPerSec / 1_048_576)
+        } else if bytesPerSec >= 1024 {
+            return String(format: "%.0f KB/s", bytesPerSec / 1024)
+        } else {
+            return String(format: "%.0f B/s", max(0, bytesPerSec))
         }
     }
 

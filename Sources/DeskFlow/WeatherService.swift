@@ -1,9 +1,16 @@
 import Foundation
 
-/// 轻量免 API Key 实时天气获取器
+/// 轻量免 API Key 实时天气获取器（支持自定义城市或自动定位）
 final class WeatherService {
-    func fetchCurrentWeather() async -> WeatherSnapshot? {
-        guard let url = URL(string: "https://wttr.in/?format=j1&lang=zh-cn") else { return nil }
+    func fetchCurrentWeather(customCity: String = "") async -> WeatherSnapshot? {
+        let trimmedCity = customCity.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cityPath: String
+        if trimmedCity.isEmpty {
+            cityPath = ""
+        } else {
+            cityPath = trimmedCity.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        }
+        guard let url = URL(string: "https://wttr.in/\(cityPath)?format=j1&lang=zh-cn") else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 8
         request.setValue("DeskFlow/2.2", forHTTPHeaderField: "User-Agent")
